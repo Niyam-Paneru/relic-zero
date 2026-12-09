@@ -1,5 +1,6 @@
 export function normalizeText(value, max) {
-  const text = String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ");
+  if (typeof value !== "string") throw new Error("text_must_be_string");
+  const text = value.normalize("NFKC").trim().replace(/\s+/g, " ");
   if (text.length < 1 || text.length > max) {
     throw new Error("invalid_text_length");
   }

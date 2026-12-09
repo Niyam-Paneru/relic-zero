@@ -15,7 +15,10 @@ The tests cover:
 - wrong and replayed invite refusal;
 - invalid action refusal;
 - public text normalization and bounds;
-- absence of invite plaintext from public history;
+- primitive string inputs without invoking conversion hooks;
+- refusal of actor/message objects that try to consume the same invite during coercion;
+- nested claims from argument-property getters making the outer invitation stale;
+- separation of returned invitations from the generated public history fields (not redaction of caller-supplied text);
 - deterministic evolution derived from public touches;
 - token hashing and next-token derivation.
 

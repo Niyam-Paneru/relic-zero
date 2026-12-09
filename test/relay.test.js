@@ -33,6 +33,75 @@ test("same invite cannot be replayed", () => {
   );
 });
 
+test("public text coercion cannot reenter and consume an invite twice", () => {
+  for (const field of ["actor", "message"]) {
+    const relay = new Relay({ secret: "development-secret" });
+    const invite = relay.seed();
+    let coercionCalled = false;
+    const reentrantText = {
+      toString() {
+        coercionCalled = true;
+        relay.claim(invite, { actor: "Inner", action: "bless", message: "first use" });
+        return "Outer";
+      },
+    };
+
+    assert.throws(
+      () => relay.claim(invite, {
+        actor: "Outer", action: "corrupt", message: "second use", [field]: reentrantText,
+      }),
+      /text_must_be_string/
+    );
+    assert.equal(coercionCalled, false);
+    assert.deepEqual(relay.publicHistory(), []);
+    const accepted = relay.claim(invite, { actor: "Ada", action: "bless", message: "still valid" });
+    assert.equal(accepted.publicTouch.sequence, 1);
+  }
+});
+
+test("invitation objects are rejected without invoking coercion hooks", () => {
+  const relay = new Relay({ secret: "development-secret" });
+  const invite = relay.seed();
+  let coercionCalled = false;
+  const wrappedInvite = {
+    [Symbol.toPrimitive]() {
+      coercionCalled = true;
+      return invite;
+    },
+  };
+
+  assert.throws(
+    () => relay.claim(wrappedInvite, { actor: "Ada", action: "bless", message: "hello" }),
+    /invite_must_be_string/
+  );
+  assert.equal(coercionCalled, false);
+  assert.deepEqual(relay.publicHistory(), []);
+  assert.equal(relay.claim(invite, { actor: "Ada", action: "bless", message: "hello" }).publicTouch.sequence, 1);
+});
+
+test("a getter's nested claim makes the outer invitation stale", () => {
+  for (const field of ["actor", "action", "message"]) {
+    const relay = new Relay({ secret: "development-secret" });
+    const invite = relay.seed();
+    const touch = { actor: "Outer", action: "corrupt", message: "second use" };
+    const value = touch[field];
+    let inner;
+    Object.defineProperty(touch, field, {
+      get() {
+        inner = relay.claim(invite, { actor: "Inner", action: "bless", message: "first use" });
+        return value;
+      },
+    });
+
+    assert.throws(() => relay.claim(invite, touch), /invite_invalid_or_already_used/);
+    assert.deepEqual(relay.publicHistory(), [inner.publicTouch]);
+    assert.equal(inner.publicTouch.sequence, 1);
+    const next = relay.claim(inner.nextInvite, { actor: "Next", action: "bless", message: "next invite" });
+    assert.equal(next.publicTouch.sequence, 2);
+    assert.notEqual(next.nextInvite, inner.nextInvite);
+  }
+});
+
 test("wrong invite is rejected", () => {
   const relay = new Relay({ secret: "development-secret" });
   relay.seed();
@@ -92,7 +161,7 @@ test("public text is normalized", () => {
   assert.equal(result.publicTouch.message, "hello panda");
 });
 
-test("public history contains no invite token", () => {
+test("relay does not add invite fields to public history", () => {
   const relay = new Relay({ secret: "development-secret" });
   const invite = relay.seed();
   const result = relay.claim(invite, {

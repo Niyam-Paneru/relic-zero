@@ -23,18 +23,23 @@ export class Relay {
   }
 
   claim(invite, { actor, action, message }) {
+    if (typeof invite !== "string") throw new Error("invite_must_be_string");
     validateAction(action);
 
-    const suppliedHash = sha256(String(invite));
+    // Read and normalize caller inputs before checking the current invite.
+    // Argument getters may already have made a nested claim.
+    const publicActor = normalizeText(actor, 24);
+    const publicMessage = normalizeText(message, 80);
+    const suppliedHash = sha256(invite);
     if (this.#activeInviteHash === null || suppliedHash !== this.#activeInviteHash) {
       throw new Error("invite_invalid_or_already_used");
     }
 
     const touch = Object.freeze({
       sequence: this.#touches.length + 1,
-      actor: normalizeText(actor, 24),
+      actor: publicActor,
       action,
-      message: normalizeText(message, 80),
+      message: publicMessage,
     });
 
     // Consume first: the same capability should never win twice.
